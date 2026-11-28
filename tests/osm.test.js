@@ -105,3 +105,32 @@ test('a military base polygon is not an avoid area, but a range or danger area i
   assert.equal(areaRule({ landuse: 'military', military: 'range' }).kind, 'military site');
   assert.equal(areaRule({ military: 'danger_area' }).kind, 'military site');
 });
+
+import { overpass } from '../js/osm.js';
+
+test('overpass gives up on a server that never answers and tries the next one', async () => {
+  const tried = [];
+  const fetchFn = (url, { signal }) => {
+    tried.push(new URL(url).host);
+    if (tried.length < 3) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+    return Promise.resolve({ ok: true, json: async () => ({ elements: [{ type: 'way', id: 1 }] }) });
+  };
+  const t0 = Date.now();
+  const res = await overpass('q', { timeoutMs: 50, fetchFn });
+  assert.equal(res.elements.length, 1);
+  assert.equal(tried.length, 3);
+  assert.ok(Date.now() - t0 < 2000);
+});
+
+test('overpass reports every server when all fail, with the time limit in the message', async () => {
+  const fetchFn = (url, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+  await assert.rejects(overpass('q', { timeoutMs: 30, fetchFn }), /no answer in 0 s.*no answer/);
+});
+
+test('cancelling from outside still stops overpass immediately', async () => {
+  const ctl = new AbortController();
+  const fetchFn = (url, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+  const p = overpass('q', { timeoutMs: 10000, fetchFn, signal: ctl.signal });
+  ctl.abort();
+  await assert.rejects(p, /aborted/);
+});

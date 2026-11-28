@@ -775,25 +775,48 @@ function del(i) {
 function boundaryKey() {
   return JSON.stringify(S.boundary?.rings?.[0]?.slice(0, 3)) + (S.boundary?.rings?.length ?? 0);
 }
+/** Status line that counts the seconds, so a slow server is visible instead of looking frozen. */
+function tickStatus(text) {
+  const t0 = Date.now();
+  const show = () => status(`${text}… ${Math.round((Date.now() - t0) / 1000)} s`);
+  show();
+  const iv = setInterval(show, 1000);
+  return { stop: () => clearInterval(iv) };
+}
+
 async function loadConstraints() {
   const key = boundaryKey();
   if (S.constraints && S.constraintsKey === key) return true;
   const bb = bboxOfLL(S.boundary.rings.flat(), 0.002);
   const approxKm2 = ((bb[2] - bb[0]) * 111) * ((bb[3] - bb[1]) * 111 * Math.cos((bb[0] * Math.PI) / 180));
   if (approxKm2 > 400 && !confirm(`That area is about ${Math.round(approxKm2)} square km. Loading map data may be slow or fail. Continue?\n\nTip: draw a smaller area inside it.`)) return false;
-  status('Loading map data…');
+  const ticker = tickStatus('Loading map data');
+  const ctl = new AbortController();
+  $('stopLoad').classList.remove('hidden');
+  $('stopLoad').onclick = () => ctl.abort();
   try {
-    S.constraints = await fetchConstraints(bb);
-    if ($('ovMore').checked) {
-      // OpenStreetMap can be thin on military land, so government trails also count as reachable ground
-      const extra = await fetchExtraTrails(bb).catch(() => null);
-      if (extra) for (const list of Object.values(extra.lines)) for (const t of list) S.constraints.trails.push({ pts: t.pts });
-    }
+    // OpenStreetMap can be thin on military land, so government trails also count as reachable ground.
+    // They load alongside, and generation never waits more than 25 s for them.
+    const extraP = $('ovMore').checked
+      ? Promise.race([fetchExtraTrails(bb).catch(() => null), new Promise((r) => setTimeout(() => r(null), 25000))])
+      : Promise.resolve(null);
+    S.constraints = await fetchConstraints(bb, { signal: ctl.signal });
+    const extra = await Promise.race([extraP, new Promise((r) => ctl.signal.addEventListener('abort', () => r(null)))]);
+    if (extra) for (const list of Object.values(extra.lines)) for (const t of list) S.constraints.trails.push({ pts: t.pts });
     S.constraintsKey = key;
+    ticker.stop();
+    $('stopLoad').classList.add('hidden');
     status(`Map data loaded. ${S.constraints.trails.length} trails and roads, ${S.constraints.avoidAreas.length} avoided areas.`, 'ok');
     return true;
   } catch (e) {
     S.constraints = null;
+    ticker.stop();
+    if (ctl.signal.aborted) {
+      // the user chose to stop waiting
+      S.constraints = { avoidAreas: [], avoidLines: [], trails: [], counts: {}, empty: true };
+      S.constraintsKey = '';
+      return true;
+    }
     if (confirm(`Could not load map data: ${e.message}\n\nGenerate using only the area? Points will not be checked for water, buildings, cliffs or trails.`)) {
       S.constraints = { avoidAreas: [], avoidLines: [], trails: [], counts: {}, empty: true };
       S.constraintsKey = '';
@@ -806,12 +829,14 @@ async function loadDem() {
   const key = boundaryKey();
   if (S.dem && S.demKey === key) return true;
   const bb = bboxOfLL(S.boundary.rings.flat(), 0.002);
-  status('Loading elevation data…');
+  const ticker = tickStatus('Loading elevation data');
   try {
     S.dem = await Dem.load(bb);
     S.demKey = key;
+    ticker.stop();
     return true;
   } catch (e) {
+    ticker.stop();
     S.dem = null;
     return confirm(`Could not load elevation data: ${e.message}\n\nGenerate without the slope filter? Points may land on steep ground.`);
   }
@@ -868,13 +893,15 @@ $('genBtn').onclick = async () => {
     const kept = built.stats.kept, grid = built.stats.grid;
     status(
       (r.ok ? '' : `Could not reach the target distance here. Best was ${(r.error * 100).toFixed(0)}% off. Try a bigger area or a shorter distance. `) +
-        `${kept} of ${grid} sampled spots were usable ground.`,
+        `${kept} of ${grid} sampled spots were usable ground.` +
+        (S.constraints?.empty ? ' Made without map data, so points were not checked for water, buildings or cliffs. Look them over on the map.' : ''),
       r.ok ? 'ok' : 'warn',
     );
     const fit = L.latLngBounds([...S.points, S.start].map((p) => [p.lat, p.lon]));
     map.fitBounds(fit, { padding: [40, 40] });
   } finally {
     $('genBtn').disabled = false;
+    $('stopLoad').classList.add('hidden');
   }
 };
 
