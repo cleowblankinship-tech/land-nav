@@ -34,6 +34,11 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+/** Cache key for a tile request: cors-mode requests get their own entries. */
+function tileKey(req) {
+  return req.mode === 'cors' ? new Request(req.url + (req.url.includes('?') ? '&' : '?') + 'cors=1') : req;
+}
+
 async function trim(cache) {
   const keys = await cache.keys();
   for (let i = 0; i < keys.length - MAX_TILES; i++) await cache.delete(keys[i]);
@@ -47,10 +52,13 @@ self.addEventListener('fetch', (e) => {
   if (TILE_HOSTS.test(url.hostname)) {
     e.respondWith(
       caches.open(TILE_CACHE).then(async (cache) => {
-        const hit = await cache.match(req);
+        // Tiles fetched for pixel reading (cors mode) are cached apart from plain <img> tiles.
+        // Otherwise an older opaque copy would be handed to a cors request, which the browser rejects.
+        const key = tileKey(req);
+        const hit = await cache.match(key);
         const net = fetch(req)
           .then((res) => {
-            if (res.ok || res.type === 'opaque') { cache.put(req, res.clone()).then(() => trim(cache)); }
+            if (res.ok || res.type === 'opaque') { cache.put(key, res.clone()).then(() => trim(cache)); }
             return res;
           })
           .catch(() => hit);

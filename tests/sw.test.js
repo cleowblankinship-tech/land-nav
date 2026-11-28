@@ -34,3 +34,38 @@ test('service worker caches map tile hosts only, never the data services', () =>
   for (const ok of ['a.tile.opentopomap.org', 'tile.openstreetmap.org', 'basemap.nationalmap.gov', 'services.arcgisonline.com', 'server.arcgisonline.com', 'elevation-tiles-prod.s3.amazonaws.com']) assert.ok(re.test(ok), ok);
   for (const no of ['carto.nationalmap.gov', 'apps.fs.usda.gov', 'overpass-api.de', 'nominatim.openstreetmap.org']) assert.ok(!re.test(no), no);
 });
+
+import vm from 'node:vm';
+
+test('service worker never hands an old opaque tile to a cors request', async () => {
+  // run sw.js with stand-ins for the worker globals and capture its fetch handler
+  const handlers = {};
+  const store = new Map();
+  const cache = {
+    match: async (k) => store.get(typeof k === 'string' ? k : k.url) ?? undefined,
+    put: async (k, v) => { store.set(typeof k === 'string' ? k : k.url, v); },
+    keys: async () => [],
+    delete: async () => true,
+  };
+  const calls = [];
+  const sandbox = {
+    self: { addEventListener: (t, fn) => { handlers[t] = fn; }, skipWaiting() {}, clients: { claim() {} } },
+    caches: { open: async () => cache, match: async () => undefined, keys: async () => [], delete: async () => true },
+    location: { origin: 'https://site.example' },
+    fetch: async (r) => { calls.push(r.url); return { ok: true, type: 'cors', clone() { return this; } }; },
+    Request, URL, setTimeout, console,
+  };
+  vm.runInNewContext(sw, sandbox);
+  const url = 'https://a.tile.opentopomap.org/16/1/2.png';
+  store.set(url, { type: 'opaque' }); // an old no-cors copy of the same tile
+  let answer;
+  await handlers.fetch({ request: Object.assign(new Request(url), { }), respondWith: (p) => { answer = p; } });
+  const res = await answer;
+  // Node's Request defaults to mode "cors", like a crossorigin image
+  assert.notEqual(res.type, 'opaque', 'a cors request must not receive the old opaque tile');
+  assert.ok(calls.includes(url), 'it went to the network');
+  // a plain no-cors request still uses the plain cache entry
+  let answer2;
+  await handlers.fetch({ request: new Request(url, { mode: 'no-cors' }), respondWith: (p) => { answer2 = p; } });
+  assert.equal((await answer2).type, 'opaque');
+});

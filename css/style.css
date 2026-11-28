@@ -105,7 +105,9 @@ body.setup { height: 100vh; height: 100dvh; display: flex; flex-direction: colum
 .panel section { margin-bottom: 16px; }
 .panel details { border: 2px solid var(--line); border-radius: var(--radius); background: #ffffff; margin-bottom: 10px; }
 .panel summary { padding: 12px 14px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; cursor: pointer; min-height: 48px; }
-.panel details > .body { padding: 0 14px 14px; display: grid; gap: 10px; }
+.panel details > .body { padding: 0 14px 14px; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.panel select, .panel input[type=text], .panel input[type=number], .panel input[type=file] { max-width: 100%; }
+.panel { overflow-x: hidden; }
 .hint { position: absolute; left: 50%; transform: translateX(-50%); top: 10px; z-index: 1000; background: var(--olive-dark); color: #fff; padding: 8px 14px; border-radius: 20px; font-weight: 700; box-shadow: 0 2px 8px #0006; max-width: 90%; text-align: center; }
 .results-list { display: grid; gap: 8px; }
 .pt-row { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; background: #ffffff; border: 2px solid var(--line); border-radius: var(--radius); padding: 8px 10px; }

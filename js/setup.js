@@ -116,7 +116,13 @@ bases[currentBase].addTo(map);
 baseSel.value = currentBase;
 // OpenTopoMap and OpenStreetMap hatch military land in red, which hides the terrain. Clean it off by default.
 $('hideHatch').checked = store.get('ln.hideHatch', true);
+const showHatchState = () => {
+  const st = L.TileLayer.hatchState;
+  $('hatchStatus').textContent = !$('hideHatch').checked ? '' : st === 'working' ? 'Hatch filter is working.' : st === 'blocked' ? 'The map server does not allow the hatch filter, so tiles show as they are. Try the Clean terrain base map.' : '';
+};
+document.addEventListener('hatchstate', showHatchState);
 $('hideHatch').onchange = () => {
+  showHatchState();
   store.set('ln.hideHatch', $('hideHatch').checked);
   for (const name of ['OpenTopoMap', 'OpenStreetMap']) {
     bases[name].options.hideHatch = $('hideHatch').checked;
