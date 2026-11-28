@@ -7,6 +7,13 @@ import { store } from './store.js';
  * loaded with cross-origin access, cleaned on a canvas, and drawn. If the tile server does not
  * allow that, the tile is shown as it is (with the hatch) and we stop trying.
  */
+/** 'working' or 'blocked', announced once per change so the page can say what is happening. */
+function setHatchState(state) {
+  if (L.TileLayer.hatchState === state) return;
+  L.TileLayer.hatchState = state;
+  document.dispatchEvent(new CustomEvent('hatchstate', { detail: state }));
+}
+
 function makeCleanTileLayer() {
   return L.TileLayer.extend({
     createTile(coords, done) {
@@ -31,10 +38,11 @@ function makeCleanTileLayer() {
           const data = ctx.getImageData(0, 0, size.x, size.y);
           removeHatch(data);
           ctx.putImageData(data, 0, 0);
-        } catch { /* canvas not readable: leave the tile as drawn */ }
+          setHatchState('working');
+        } catch { setHatchState('blocked'); /* canvas not readable: leave the tile as drawn */ }
         done(null, canvas);
       };
-      img.onerror = () => { L.TileLayer.noCors = true; plain(); }; // server refused cross-origin use
+      img.onerror = () => { L.TileLayer.noCors = true; setHatchState('blocked'); plain(); }; // server refused cross-origin use
       img.src = url;
       return canvas;
     },
