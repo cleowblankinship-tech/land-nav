@@ -50,7 +50,8 @@ test('tag rules classify water/buildings/trails/roads sensibly', () => {
   assert.equal(areaRule({ leisure: 'park' }), null);
   assert.deepEqual(lineRule({ highway: 'path' }), { kind: 'trail', buffer: 0, trail: true });
   assert.equal(lineRule({ highway: 'residential' }).kind, 'road');
-  assert.equal(lineRule({ highway: 'track', access: 'private' }).trail, false);
+  assert.equal(lineRule({ highway: 'track', access: 'private' }).trail, true);
+  assert.equal(lineRule({ highway: 'track', access: 'private' }).buffer, 0);
   assert.equal(lineRule({ natural: 'cliff' }).kind, 'cliff');
   assert.equal(lineRule({ highway: 'proposed' }), null);
 });

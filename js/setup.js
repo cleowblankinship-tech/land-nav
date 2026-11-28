@@ -391,7 +391,7 @@ async function refreshOverlays() {
     if (wantT && ov.trails) {
       for (const t of ov.trails) {
         const st = TRAIL_STYLE[t.kind];
-        L.polyline(t.pts.map((p) => [p.lat, p.lon]), { color: t.restricted ? '#a4161a' : st.color, weight: st.weight, dashArray: st.dashArray, opacity: 0.95, interactive: false }).addTo(trailOverlay);
+        L.polyline(t.pts.map((p) => [p.lat, p.lon]), { color: st.color, weight: st.weight, dashArray: st.dashArray, opacity: 0.95, interactive: false }).addTo(trailOverlay);
       }
       notes.push(`OpenStreetMap ${ov.trails.length}`);
     }
