@@ -62,3 +62,14 @@ test('large areas drop to a coarser zoom to bound tile count', async () => {
   await Dem.load([38.5, -105.5, 39.2, -104.5], { fetchTile: f, maxTiles: 20 });
   assert.ok(calls <= 20, `tiles ${calls}`);
 });
+
+test('a tile that fails is skipped instead of failing the whole elevation load', async () => {
+  let n = 0;
+  const f = async (z, x, y) => {
+    n++;
+    if (n === 1) throw new Error('network');
+    return { data: new Uint8ClampedArray(256 * 256 * 4), width: 256, height: 256 };
+  };
+  const dem = await Dem.load([38.86, -104.76, 38.88, -104.74], { fetchTile: f });
+  assert.ok(dem.tiles.size >= 1);
+});

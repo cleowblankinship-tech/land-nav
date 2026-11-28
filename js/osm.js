@@ -8,23 +8,34 @@ const ENDPOINTS = [
   'https://overpass.private.coffee/api/interpreter',
 ];
 
-export async function overpass(query, { signal } = {}) {
+/**
+ * POST a query to Overpass, trying each server in turn. Each try has its own time limit so a
+ * busy server that never answers cannot freeze the app; the caller's `signal` still cancels everything.
+ */
+export async function overpass(query, { signal, timeoutMs = 45000, fetchFn = fetch } = {}) {
   const errors = [];
   for (const url of ENDPOINTS) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    const onAbort = () => ctl.abort();
+    signal?.addEventListener('abort', onAbort);
     try {
-      const res = await fetch(url, {
+      const res = await fetchFn(url, {
         method: 'POST',
         body: 'data=' + encodeURIComponent(query),
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        signal,
+        signal: ctl.signal,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       if (json.remark && /error|timed out/i.test(json.remark) && !json.elements?.length) throw new Error(json.remark);
       return json;
     } catch (e) {
-      if (e.name === 'AbortError') throw e;
-      errors.push(`${new URL(url).host}: ${e.message}`);
+      if (signal?.aborted) throw e;
+      errors.push(`${new URL(url).host}: ${e.name === 'AbortError' ? `no answer in ${Math.round(timeoutMs / 1000)} s` : e.message}`);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
     }
   }
   throw new Error('Overpass unreachable (' + errors.join('; ') + ')');

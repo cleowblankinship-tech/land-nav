@@ -24,7 +24,14 @@ export const metersPerPixel = (lat, z) => (156543.03392 * Math.cos(rad(lat))) / 
 
 /** Browser tile fetcher -> {data:Uint8ClampedArray(RGBA), width, height} (or null). */
 export async function fetchTileBrowser(z, x, y) {
-  const res = await fetch(TILE_URL(z, x, y));
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20000); // a stuck tile must not freeze generation
+  let res;
+  try {
+    res = await fetch(TILE_URL(z, x, y), { signal: ctl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
   if (!res.ok) return null;
   const bmp = await createImageBitmap(await res.blob());
   const cv = document.createElement('canvas');
@@ -59,7 +66,7 @@ export class Dem {
     for (let ty = r[1]; ty <= r[3]; ty++) for (let tx = r[0]; tx <= r[2]; tx++) jobs.push([tx, ty]);
     const tiles = new Map();
     await Promise.all(jobs.map(async ([tx, ty]) => {
-      const t = await fetchTile(z, tx, ty);
+      const t = await fetchTile(z, tx, ty).catch(() => null); // a missing tile just leaves a gap
       if (!t) return;
       const el = new Float32Array(t.width * t.height);
       for (let i = 0; i < el.length; i++) el[i] = decodeTerrarium(t.data[i * 4], t.data[i * 4 + 1], t.data[i * 4 + 2]);
