@@ -42,7 +42,14 @@
         <label class="check"><input id="ovTrails" type="checkbox"> Trails and roads</label>
         <label class="check"><input id="ovMore" type="checkbox" checked> Add USGS and Forest Service trails</label>
         <div class="small muted">OpenStreetMap is brown. USGS is purple dotted. Forest Service is green dashed.</div>
-        <div id="ovStatus" class="small muted">Zoom in to a few kilometers to use these. The Esri USA Topo map in the layers button also shows trails.</div>
+        <div class="small"><b>Private map</b></div>
+        <div class="small muted">Add your own map as a georeferenced PDF. It stays on this device only. It is never uploaded.</div>
+        <input id="pmFile" type="file" accept=".pdf,application/pdf">
+        <div class="pbar hidden" id="pmBar"><div></div></div>
+        <div id="pmMsg" class="small muted"></div>
+        <div id="pmList" class="results-list"></div>
+        <label>Private map opacity<input id="pmOpacity" type="range" min="30" max="100" value="100"></label>
+        <div id="ovStatus" class="small muted">Zoom in to a few kilometers to use these. </div>
       </div>
     </details>
 
@@ -58,6 +65,15 @@
           <button id="viewBoxBtn" class="small">Use map view</button>
           <button id="clearBoundary" class="small danger">Clear area</button>
         </div>
+        <div class="grid2">
+          <label>From grid square<input id="sqA" type="text" placeholder="EC1683" autocapitalize="characters" autocomplete="off"></label>
+          <label>To grid square<input id="sqB" type="text" placeholder="EC1979" autocapitalize="characters" autocomplete="off"></label>
+        </div>
+        <div class="row">
+          <button id="sqView" class="olive">Detailed map of these squares</button>
+          <button id="sqGo" class="small">Use for a course</button>
+        </div>
+        <div class="small muted">Both squares are included. A course only places points inside this box.</div>
         <div class="row hidden" id="drawTools">
           <button id="undoCorner" class="small">Undo corner</button>
           <button id="cancelDraw" class="small danger">Cancel</button>
