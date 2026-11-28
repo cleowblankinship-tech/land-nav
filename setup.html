@@ -31,9 +31,10 @@
       </div>
     </details>
 
-    <details>
+    <details open>
       <summary>Map layers</summary>
       <div class="body">
+        <label>Base map<select id="baseSel"></select></label>
         <label class="check"><input id="ovContours" type="checkbox"> Contour lines</label>
         <label>Contour interval<select id="ovInterval">
           <option value="5m">5 m</option><option value="10m" selected>10 m</option><option value="20m">20 m</option><option value="40ft">40 ft</option>
@@ -112,7 +113,9 @@
         <div class="row small">
           <label class="check"><input id="showExcl" type="checkbox"> Show avoided areas</label>
           <label class="check"><input id="showTrails" type="checkbox"> Show trails</label>
+          <label class="check"><input id="showRoute" type="checkbox" checked> Show route lines</label>
         </div>
+        <div class="small muted">Route lines are straight dashed lines from the start through the points in order. They show the distance, not a path to walk.</div>
         <div id="total" class="banner hidden"></div>
         <div id="pts" class="results-list"></div>
         <button id="addPt" class="small">Add point</button>

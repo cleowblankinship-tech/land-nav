@@ -105,7 +105,20 @@ function loadDraft() {
 const map = L.map('map', { zoomControl: true, attributionControl: false }).setView([38.8685, -104.7518], 14);
 L.control.attribution({ prefix: false }).addTo(map);
 const bases = makeBases();
-bases['OpenTopoMap'].addTo(map);
+// Base map picker in the panel (the small layers button on the map still works too).
+const baseSel = $('baseSel');
+for (const name of Object.keys(bases)) baseSel.add(new Option(name, name));
+let currentBase = store.get('ln.base');
+if (!bases[currentBase]) currentBase = 'OpenTopoMap';
+bases[currentBase].addTo(map);
+baseSel.value = currentBase;
+baseSel.onchange = () => {
+  map.removeLayer(bases[currentBase]);
+  currentBase = baseSel.value;
+  bases[currentBase].addTo(map).bringToBack();
+  store.set('ln.base', currentBase);
+};
+
 const gridLayer = createGridLayer(map);
 const boundaryLayer = L.layerGroup().addTo(map);
 const exclLayer = L.layerGroup();
@@ -113,6 +126,7 @@ const trailLayer = L.layerGroup();
 const courseLayer = L.layerGroup().addTo(map);
 const drawLayer = L.layerGroup().addTo(map);
 L.control.layers(bases, { 'MGRS grid': gridLayer, 'Course points': courseLayer }, { collapsed: true }).addTo(map);
+map.on('baselayerchange', (e) => { currentBase = e.name; baseSel.value = e.name; store.set('ln.base', e.name); });
 L.control.scale({ imperial: true, metric: true }).addTo(map);
 
 // Phone layout: the map shrinks when you scroll the options so they get the screen,
@@ -532,7 +546,7 @@ function renderAll() {
     $('startInfo').innerHTML = `<span class="coord">${mgrs8(S.start)}</span> · ${fmtLatLon(S.start)}`;
   } else $('startInfo').textContent = 'Not set.';
   $('clearStart').classList.toggle('hidden', !S.start);
-  if (S.start && S.points.length) {
+  if (S.start && S.points.length && $('showRoute').checked) {
     const seq = [S.start, ...S.points, ...(S.settings.endAtStart ? [S.start] : [])];
     L.polyline(seq.map((p) => [p.lat, p.lon]), { color: '#1c2410', weight: 2.5, dashArray: '7 6', interactive: false }).addTo(courseLayer);
   }
@@ -555,7 +569,7 @@ function renderAll() {
   if (fillExcl) exclLayer.addTo(map); else exclLayer.remove();
   if (fillTrails) trailLayer.addTo(map); else trailLayer.remove();
 }
-$('showExcl').onchange = $('showTrails').onchange = renderAll;
+$('showExcl').onchange = $('showTrails').onchange = $('showRoute').onchange = renderAll;
 
 function renderTotal() {
   const el = $('total');
