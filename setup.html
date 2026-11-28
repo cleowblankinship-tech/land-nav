@@ -42,6 +42,13 @@
         <label class="check"><input id="ovTrails" type="checkbox"> Trails and roads</label>
         <label class="check"><input id="ovMore" type="checkbox" checked> Add USGS and Forest Service trails</label>
         <div class="small muted">OpenStreetMap is brown. USGS is purple dotted. Forest Service is green dashed.</div>
+        <div class="small"><b>Private map</b></div>
+        <div class="small muted">Add your own map as a georeferenced PDF. It stays on this device only. It is never uploaded.</div>
+        <input id="pmFile" type="file" accept=".pdf,application/pdf">
+        <div class="pbar hidden" id="pmBar"><div></div></div>
+        <div id="pmMsg" class="small muted"></div>
+        <div id="pmList" class="results-list"></div>
+        <label>Private map opacity<input id="pmOpacity" type="range" min="30" max="100" value="100"></label>
         <div id="ovStatus" class="small muted">Zoom in to a few kilometers to use these. </div>
       </div>
     </details>

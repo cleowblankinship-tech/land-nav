@@ -3,6 +3,7 @@ import { buildPool, generateCourse, regeneratePoint, courseLength, mulberry32 } 
 import { findBoundaries, fetchConstraints, fetchTrails, searchPlace, bboxOfLL, TRAIL_STYLE } from './osm.js';
 import { contoursFromElevation, INTERVALS, levelLabel } from './contours.js';
 import { boxFromSquares } from './mgrsbox.js';
+import { listMaps, deleteMap, importPdf, createPrivateLayer } from './privatemap.js';
 import { fetchExtraTrails, summarize, SOURCE_STYLE } from './trailsources.js';
 import { DEFAULTS, makeCourse, encodeCourse, makePointIds, mgrs8, fmtLatLon } from './course.js';
 import { createGridLayer } from './grid.js';
@@ -456,6 +457,75 @@ map.on('moveend', () => {
 });
 if (ovPrefs.contours || ovPrefs.trails) setTimeout(refreshOverlays, 300);
 
+// ------------------------------------------------------------ private map ---
+// A georeferenced PDF kept only in this browser (IndexedDB). It is drawn over the base map.
+const pm = { id: null, layer: null };
+const fmtMB = (b) => `${(b / 1048576).toFixed(1)} MB`;
+async function renderPrivateList() {
+  const box = $('pmList');
+  if (!box.appendChild) return;
+  const maps = await listMaps().catch(() => []);
+  box.innerHTML = '';
+  for (const rec of maps) {
+    const row = document.createElement('div');
+    row.className = 'pt-row';
+    row.style.gridTemplateColumns = '1fr auto';
+    const on = pm.id === rec.id;
+    row.innerHTML = `<div class="pt-main"><div class="m">${escHtml(rec.name)}</div><div class="small muted">${fmtMB(rec.size)}, on this device only</div></div>
+      <div class="pt-actions"><button class="small ${on ? 'on' : ''}" data-act="show">${on ? 'Hide' : 'Show'}</button>
+      <button class="small" data-act="zoom">Zoom</button><button class="small danger" data-act="del">Remove</button></div>`;
+    row.querySelector('[data-act=show]').onclick = () => (on ? hidePrivate() : showPrivate(rec.id, true));
+    row.querySelector('[data-act=zoom]').onclick = () => map.fitBounds([[rec.bounds[0], rec.bounds[1]], [rec.bounds[2], rec.bounds[3]]]);
+    row.querySelector('[data-act=del]').onclick = async () => {
+      if (!confirm(`Remove ${rec.name} from this device?`)) return;
+      if (pm.id === rec.id) hidePrivate();
+      await deleteMap(rec.id);
+      renderPrivateList();
+    };
+    box.append(row);
+  }
+}
+function hidePrivate() {
+  if (pm.layer) map.removeLayer(pm.layer);
+  pm.layer = null;
+  pm.id = null;
+  store.set('ln.privateShow', null);
+  renderPrivateList();
+}
+async function showPrivate(id, zoom = false) {
+  const rec = (await listMaps()).find((m) => m.id === id);
+  if (!rec) return;
+  if (pm.layer) map.removeLayer(pm.layer);
+  pm.layer = createPrivateLayer(L, window.proj4, rec, { opacity: parseInt($('pmOpacity').value, 10) / 100 });
+  pm.layer.addTo(map);
+  pm.id = id;
+  store.set('ln.privateShow', id);
+  if (zoom) map.fitBounds([[rec.bounds[0], rec.bounds[1]], [rec.bounds[2], rec.bounds[3]]]);
+  renderPrivateList();
+}
+$('pmOpacity').oninput = () => pm.layer?.setOpacity(parseInt($('pmOpacity').value, 10) / 100);
+$('pmFile').onchange = async () => {
+  const file = $('pmFile').files[0];
+  if (!file) return;
+  const bar = $('pmBar'), msg = $('pmMsg');
+  bar.classList.remove('hidden');
+  $('pmFile').disabled = true;
+  try {
+    navigator.storage?.persist?.();
+    const rec = await importPdf(file, window.proj4, {
+      onProgress: (n, total, text) => { bar.firstElementChild.style.width = `${(100 * n) / total}%`; msg.textContent = text; },
+    });
+    msg.textContent = `Added ${rec.name}. It is stored on this device only.`;
+    await showPrivate(rec.id, true);
+  } catch (e) {
+    msg.textContent = `Could not add the map: ${e.message}`;
+  } finally {
+    bar.classList.add('hidden');
+    $('pmFile').disabled = false;
+    $('pmFile').value = '';
+  }
+};
+
 // ------------------------------------------------------- clear / restart ---
 function cancelDraw() {
   drawLayer.clearLayers();
@@ -888,6 +958,8 @@ loadDraft();
 writeSettings();
 renderAll();
 renderLibrary();
+renderPrivateList();
+if (store.get('ln.privateShow')) showPrivate(store.get('ln.privateShow')).catch(() => {});
 if (listCourses().length) $('libBox').open = true;
 updateLink();
 if (S.boundary) {

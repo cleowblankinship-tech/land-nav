@@ -194,3 +194,5 @@ table.tbl th { font-size: .75rem; text-transform: uppercase; letter-spacing: .05
 }
 
 .contour-lbl { color: #6b3f12; font: 700 10px Arial, sans-serif; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff; white-space: nowrap; transform: translate(-50%, -50%); }
+.pt-main { min-width: 0; }
+.pt-main .m { overflow-wrap: anywhere; }

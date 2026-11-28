@@ -24,6 +24,15 @@ phone's GPS only *confirms* a find. Static site, no backend, no accounts. Works 
 * Military land: a base polygon (`landuse=military`) is not treated as off limits, but mapped ranges and danger areas are avoided.
   Live fire ranges and training areas are only avoided where OpenStreetMap maps them. Check with Range Control before using a real installation.
 
+## Private map (your own PDF, never uploaded)
+
+In Build a course, **Map layers**, **Private map** lets you add a georeferenced PDF (a GeoPDF, such as an installation map).
+The app reads the map coordinates inside the file, cuts the map into image pieces and keeps them in this browser's
+IndexedDB on the device you used. Nothing is sent to a server or to GitHub, it is not in the repository, and it is not
+printed or shared by the app. **Remove** deletes it from that device; clearing site data does too. Add it again on each device.
+Use only maps you are allowed to hold. PDF files are in `.gitignore` so a map cannot be committed by accident.
+The PDF reader (pdf.js) is vendored in `vendor/` and only loads when you add a map.
+
 ## How check-in works
 
 Tap **Check in**: the phone collects GPS fixes for ~8–15 s, averages them (inverse-variance
