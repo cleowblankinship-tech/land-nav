@@ -2,6 +2,7 @@ import { haversine, toMGRS, snapToMGRS, makeProjection, pointInRing, milesToM, m
 import { buildPool, generateCourse, regeneratePoint, courseLength, mulberry32 } from './generate.js';
 import { findBoundaries, fetchConstraints, fetchTrails, searchPlace, bboxOfLL, TRAIL_STYLE } from './osm.js';
 import { contoursFromElevation, INTERVALS, levelLabel } from './contours.js';
+import { boxFromSquares } from './mgrsbox.js';
 import { fetchExtraTrails, summarize, SOURCE_STYLE } from './trailsources.js';
 import { DEFAULTS, makeCourse, encodeCourse, makePointIds, mgrs8, fmtLatLon } from './course.js';
 import { createGridLayer } from './grid.js';
@@ -244,6 +245,22 @@ $('drawBtn').onclick = () => {
   drawLayer.clearLayers();
 };
 $('startBtn').onclick = () => setMode(tapMode === 'start' ? null : 'start');
+// Area from MGRS grid squares, for example EC1683 to EC1979.
+$('sqGo').onclick = () => {
+  try {
+    const c = map.getCenter();
+    const gz = toMGRS(c.lat, c.lng, 0).split(' ')[0]; // like "13S" for the zone of the map view
+    const defaults = { zone: parseInt(gz, 10), band: gz.slice(-1) };
+    const a = $('sqA').value.trim(), b = $('sqB').value.trim() || a;
+    if (!a) return status('Type a grid square first.', 'warn');
+    const box = boxFromSquares(window.proj4, a, b, defaults);
+    setBoundary({ rings: [box.ring], holes: [], label: `Grid squares ${box.label}` });
+    status(`Area set: ${(box.widthM / 1000).toFixed(0)} by ${(box.heightM / 1000).toFixed(0)} km.`, 'ok');
+    afterBoundary();
+  } catch (e) {
+    status(e.message, 'bad');
+  }
+};
 $('clearBoundary').onclick = () => { drawLayer.clearLayers(); drawing = null; setMode(null); setBoundary(null); };
 $('viewBoxBtn').onclick = () => {
   const b = map.getBounds().pad(-0.1);
