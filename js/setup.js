@@ -246,17 +246,41 @@ $('drawBtn').onclick = () => {
 };
 $('startBtn').onclick = () => setMode(tapMode === 'start' ? null : 'start');
 // Area from MGRS grid squares, for example EC1683 to EC1979.
+function boxFromInputs() {
+  const c = map.getCenter();
+  const gz = toMGRS(c.lat, c.lng, 0).split(' ')[0]; // like "13S" for the zone of the map view
+  const defaults = { zone: parseInt(gz, 10), band: gz.slice(-1) };
+  const a = $('sqA').value.trim(), b = $('sqB').value.trim() || a;
+  if (!a) throw new Error('Type a grid square first.');
+  const box = boxFromSquares(window.proj4, a, b, defaults);
+  setBoundary({ rings: [box.ring], holes: [], label: `Grid squares ${box.label}` });
+  return box;
+}
 $('sqGo').onclick = () => {
   try {
-    const c = map.getCenter();
-    const gz = toMGRS(c.lat, c.lng, 0).split(' ')[0]; // like "13S" for the zone of the map view
-    const defaults = { zone: parseInt(gz, 10), band: gz.slice(-1) };
-    const a = $('sqA').value.trim(), b = $('sqB').value.trim() || a;
-    if (!a) return status('Type a grid square first.', 'warn');
-    const box = boxFromSquares(window.proj4, a, b, defaults);
-    setBoundary({ rings: [box.ring], holes: [], label: `Grid squares ${box.label}` });
+    const box = boxFromInputs();
     status(`Area set: ${(box.widthM / 1000).toFixed(0)} by ${(box.heightM / 1000).toFixed(0)} km.`, 'ok');
     afterBoundary();
+  } catch (e) {
+    status(e.message, 'bad');
+  }
+};
+// Detailed map of the squares: crisp terrain, contours, every trail source and the MGRS grid. No course needed.
+$('sqView').onclick = () => {
+  try {
+    const box = boxFromInputs();
+    cancelDraw();
+    setMode(null);
+    baseSel.value = 'Clean terrain (hillshade only)';
+    baseSel.onchange();
+    $('ovContours').checked = true;
+    $('ovInterval').value = '10m';
+    $('ovTrails').checked = true;
+    $('ovMore').checked = true;
+    if (!map.hasLayer(gridLayer)) gridLayer.addTo(map);
+    refreshOverlays();
+    setMapState('full');
+    status(`Showing ${box.label}, ${(box.widthM / 1000).toFixed(0)} by ${(box.heightM / 1000).toFixed(0)} km. Use Print 1:25,000 map in Share for paper.`, 'ok');
   } catch (e) {
     status(e.message, 'bad');
   }

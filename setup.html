@@ -62,8 +62,11 @@
           <label>From grid square<input id="sqA" type="text" placeholder="EC1683" autocapitalize="characters" autocomplete="off"></label>
           <label>To grid square<input id="sqB" type="text" placeholder="EC1979" autocapitalize="characters" autocomplete="off"></label>
         </div>
-        <button id="sqGo" class="small">Use grid squares</button>
-        <div class="small muted">Both squares are included. Points are only placed inside this box.</div>
+        <div class="row">
+          <button id="sqView" class="olive">Detailed map of these squares</button>
+          <button id="sqGo" class="small">Use for a course</button>
+        </div>
+        <div class="small muted">Both squares are included. A course only places points inside this box.</div>
         <div class="row hidden" id="drawTools">
           <button id="undoCorner" class="small">Undo corner</button>
           <button id="cancelDraw" class="small danger">Cancel</button>
