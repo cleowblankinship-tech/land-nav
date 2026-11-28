@@ -14,6 +14,15 @@ phone's GPS only *confirms* a find. Static site, no backend, no accounts. Works 
 | `printmap.html` | course setter | exact scale 1:25,000 print sheets with a 1 km MGRS grid, 100 m edge ticks, scale bar, 100 mm calibration line and G-M angle. Multiple overlapping sheets for big areas. No course points |
 | `score.html` | either | score a GPX file (Strava/Garmin) against a course |
 
+## Topography
+
+* **Map layers** in Build a course draws contour lines (5 m, 10 m, 20 m or 40 ft) and a trails and roads layer over any basemap.
+  Contours are computed in the browser from free terrain tiles (marching squares), so they get finer as you zoom in; trails come from OpenStreetMap.
+* The basemap menu also has **Esri USA Topo**, which carries USGS contours and trails.
+* The 1:25,000 print sheets can include the same contours (with index labels) and trails as vector lines, with or without a base map.
+* Military land: a base polygon (`landuse=military`) is not treated as off limits, but mapped ranges and danger areas are avoided.
+  Live fire ranges and training areas are only avoided where OpenStreetMap maps them. Check with Range Control before using a real installation.
+
 ## How check-in works
 
 Tap **Check in**: the phone collects GPS fixes for ~8–15 s, averages them (inverse-variance

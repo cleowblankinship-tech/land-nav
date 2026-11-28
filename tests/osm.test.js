@@ -76,3 +76,31 @@ test('parseConstraints splits areas, avoid-lines and trails', () => {
 test('bboxOfLL', () => {
   assert.deepEqual(bboxOfLL(g([1, 2], [3, 4]), 1), [0, 1, 4, 5]);
 });
+
+import { trailKind, parseTrails } from '../js/osm.js';
+
+test('trailKind separates paths, tracks and roads', () => {
+  assert.equal(trailKind({ highway: 'path' }), 'path');
+  assert.equal(trailKind({ highway: 'footway' }), 'path');
+  assert.equal(trailKind({ highway: 'track' }), 'track');
+  assert.equal(trailKind({ highway: 'residential' }), 'road');
+  assert.equal(trailKind({ highway: 'proposed' }), null);
+  assert.equal(trailKind({ natural: 'water' }), null);
+});
+
+test('parseTrails keeps geometry, kind, name and restricted access', () => {
+  const t = parseTrails({ elements: [
+    { type: 'way', tags: { highway: 'track', name: 'Gate 20 Road', access: 'private' }, geometry: g([0, 0], [1, 1]) },
+    { type: 'way', tags: { highway: 'path' }, geometry: g([0, 0], [1, 1]) },
+    { type: 'way', tags: { building: 'yes' }, geometry: g([0, 0], [1, 1]) },
+  ] });
+  assert.equal(t.length, 2);
+  assert.deepEqual([t[0].kind, t[0].name, t[0].restricted], ['track', 'Gate 20 Road', true]);
+  assert.equal(t[1].restricted, false);
+});
+
+test('a military base polygon is not an avoid area, but a range or danger area is', () => {
+  assert.equal(areaRule({ landuse: 'military' }), null);
+  assert.equal(areaRule({ landuse: 'military', military: 'range' }).kind, 'military site');
+  assert.equal(areaRule({ military: 'danger_area' }).kind, 'military site');
+});

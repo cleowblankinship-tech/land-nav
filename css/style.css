@@ -192,3 +192,5 @@ table.tbl th { font-size: .75rem; text-transform: uppercase; letter-spacing: .05
   body.setup .setup-main, body.setup #map { position: fixed; inset: 0; width: 100vw; height: 100vh; }
   @page { margin: 8mm; }
 }
+
+.contour-lbl { color: #6b3f12; font: 700 10px Arial, sans-serif; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff; white-space: nowrap; transform: translate(-50%, -50%); }
