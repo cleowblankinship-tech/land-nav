@@ -5,6 +5,7 @@ import { Dem } from './dem.js';
 import { contoursFromElevation, INTERVALS, levelLabel } from './contours.js';
 import { fetchTrails } from './osm.js';
 import { fetchExtraTrails, summarize } from './trailsources.js';
+import { removeHatch } from './hatch.js';
 import { store } from './store.js';
 import {
   PAPER, M_PER_MM, makeUtm, frameSize, planSheets, tileLayer, enToMm, gridLines, convergence,
@@ -32,6 +33,7 @@ $('decl').value = saved.decl ?? store.get('ln.decl', 7);
 $('outline').checked = saved.outline ?? false;
 $('contour').value = saved.contour ?? '10m';
 $('trails').checked = saved.trails ?? true;
+$('hide').checked = saved.hide ?? true;
 $('more').checked = saved.more ?? true;
 
 let renderToken = 0;
@@ -66,7 +68,7 @@ async function loadData(plan, utm, opts) {
 }
 
 async function render() {
-  const opts = { paper: $('paper').value, orient: $('orient').value, base: $('base').value, decl: parseFloat($('decl').value) || 0, outline: $('outline').checked, contour: $('contour').value, trails: $('trails').checked, more: $('more').checked };
+  const opts = { paper: $('paper').value, orient: $('orient').value, base: $('base').value, decl: parseFloat($('decl').value) || 0, outline: $('outline').checked, contour: $('contour').value, trails: $('trails').checked, more: $('more').checked, hide: $('hide').checked };
   store.set('ln.printopts', opts);
   store.set('ln.decl', opts.decl);
   const root = $('sheets');
@@ -92,7 +94,44 @@ async function render() {
   if (data.errs?.length) $('info').innerHTML += `<br><b>Could not load ${esc(data.errs.join(', '))}. Printing without it.</b>`;
   else if (wantData) $('info').innerHTML = $('info').innerHTML.replace('<br>Loading elevation and trails…', `<br>${data.lines.length} contour lines and ${data.trails.length} trails and roads.${data.extraNote ? ` Extra sources: ${esc(data.extraNote)}.` : ''}`);
   root.innerHTML = plan.sheets.map((s, i) => sheetHtml(s, i, plan.sheets.length, f, utm, opts, gamma, data)).join('');
+  startCleaning();
 }
+
+// Tiles marked data-clean are loaded cross-origin, cleaned of the red military hatch on a canvas,
+// and swapped for the cleaned copy. Printing waits until they are done.
+let pending = 0;
+function setPending(n) {
+  pending = n;
+  $('printBtn').disabled = n > 0 || !req;
+  $('printBtn').textContent = n > 0 ? `Cleaning map tiles, ${n} left…` : 'Print';
+}
+function startCleaning() { setPending(document.querySelectorAll('#sheets img[data-clean]').length); }
+$('sheets').addEventListener('load', (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.dataset.clean || img.dataset.done) return;
+  img.dataset.done = '1';
+  try {
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const d = ctx.getImageData(0, 0, c.width, c.height);
+    removeHatch(d);
+    ctx.putImageData(d, 0, 0);
+    img.src = c.toDataURL('image/png');
+  } catch { /* leave the tile as loaded */ }
+  setPending(pending - 1);
+}, true);
+$('sheets').addEventListener('error', (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.dataset.clean || img.dataset.done) return;
+  // the tile server did not allow cross-origin use: load it plainly, uncleaned
+  img.dataset.done = '1';
+  img.removeAttribute('crossorigin');
+  img.src = img.src;
+  setPending(pending - 1);
+}, true);
 
 // Project lat/lon polylines onto a sheet (mm) and return path data, dropping points < 0.15 mm apart.
 function toPath(pts, s, utm, W, H) {
@@ -138,7 +177,7 @@ function sheetHtml(s, idx, total, f, utm, opts, gamma, data) {
   let imgs = '';
   if (url) for (let ty = t.ty0; ty <= t.ty1; ty++) {
     for (let tx = t.tx0; tx <= t.tx1; tx++) {
-      imgs += `<img alt="" loading="eager" src="${url(ZOOM, tx, ty)}" style="left:${tx * 256 - t.X0}px;top:${ty * 256 - t.Y0}px">`;
+      imgs += `<img alt="" loading="eager" ${opts.hide && opts.base === 'otm' ? 'crossorigin="anonymous" data-clean="1"' : ''} src="${url(ZOOM, tx, ty)}" style="left:${tx * 256 - t.X0}px;top:${ty * 256 - t.Y0}px">`;
     }
   }
   const W = f.fw, H = f.fh;
@@ -229,7 +268,7 @@ function sheetHtml(s, idx, total, f, utm, opts, gamma, data) {
   </section>`;
 }
 
-for (const id of ['paper', 'orient', 'base', 'decl', 'outline', 'contour', 'trails', 'more']) $(id).addEventListener('change', render);
+for (const id of ['paper', 'orient', 'base', 'decl', 'outline', 'contour', 'trails', 'more', 'hide']) $(id).addEventListener('change', render);
 $('printBtn').onclick = () => window.print();
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

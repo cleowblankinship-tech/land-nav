@@ -24,6 +24,13 @@ phone's GPS only *confirms* a find. Static site, no backend, no accounts. Works 
 * Military land: a base polygon (`landuse=military`) is not treated as off limits, but mapped ranges and danger areas are avoided.
   Live fire ranges and training areas are only avoided where OpenStreetMap maps them. Check with Range Control before using a real installation.
 
+## Military hatch
+
+OpenTopoMap and OpenStreetMap draw military land with red diagonal hatching, which hides terrain. The app loads each map tile,
+finds the pink-red hatch pixels (not orange roads, brown contours or water) and fills them in from the pixels around them.
+It is on by default (Map layers, **Hide red military hatch**) and also applies to the print sheets. It needs the tile server
+to allow cross-origin image use; if a server refuses, the tile is shown as it is.
+
 ## Private map (your own PDF, never uploaded)
 
 In Build a course, **Map layers**, **Private map** lets you add a georeferenced PDF (a GeoPDF, such as an installation map).

@@ -114,6 +114,15 @@ let currentBase = store.get('ln.base');
 if (!bases[currentBase]) currentBase = 'OpenTopoMap';
 bases[currentBase].addTo(map);
 baseSel.value = currentBase;
+// OpenTopoMap and OpenStreetMap hatch military land in red, which hides the terrain. Clean it off by default.
+$('hideHatch').checked = store.get('ln.hideHatch', true);
+$('hideHatch').onchange = () => {
+  store.set('ln.hideHatch', $('hideHatch').checked);
+  for (const name of ['OpenTopoMap', 'OpenStreetMap']) {
+    bases[name].options.hideHatch = $('hideHatch').checked;
+    if (map.hasLayer(bases[name])) bases[name].redraw();
+  }
+};
 baseSel.onchange = () => {
   map.removeLayer(bases[currentBase]);
   currentBase = baseSel.value;
