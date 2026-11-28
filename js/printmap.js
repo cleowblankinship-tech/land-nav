@@ -13,13 +13,14 @@ import {
 const $ = (id) => document.getElementById(id);
 const BASES = {
   none: null,
+  shade: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/${z}/${y}/${x}`,
   esri: (z, x, y) => `https://services.arcgisonline.com/ArcGIS/rest/services/USA_Topo_Maps/MapServer/tile/${z}/${y}/${x}`,
   otm: (z, x, y) => `https://a.tile.opentopomap.org/${z}/${x}/${y}.png`,
   usgs: (z, x, y) => `https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/${z}/${y}/${x}`,
   img: (z, x, y) => `https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${z}/${y}/${x}`,
 };
 // highest zoom each map actually has; tiles above it are blank
-const NATIVE_ZOOM = { otm: 16, esri: 15, usgs: 16, img: 16, none: 16 };
+const NATIVE_ZOOM = { shade: 16, otm: 16, esri: 15, usgs: 16, img: 16, none: 16 };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const req = store.get('ln.printreq');

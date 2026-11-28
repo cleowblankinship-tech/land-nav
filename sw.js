@@ -16,7 +16,7 @@ const SHELL = [
   'vendor/images/layers.png', 'vendor/images/layers-2x.png', 'vendor/images/marker-icon.png', 'vendor/images/marker-shadow.png',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
-const TILE_HOSTS = /(^|\.)(opentopomap\.org|tile\.openstreetmap\.org|basemap\.nationalmap\.gov|services\.arcgisonline\.com|elevation-tiles-prod\.s3\.amazonaws\.com)$/;
+const TILE_HOSTS = /(^|\.)(opentopomap\.org|tile\.openstreetmap\.org|basemap\.nationalmap\.gov|(?:services|server)\.arcgisonline\.com|elevation-tiles-prod\.s3\.amazonaws\.com)$/;
 
 self.addEventListener('install', (e) => {
   e.waitUntil(

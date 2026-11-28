@@ -31,6 +31,6 @@ test('deploy workflow ships every html page and every precached file', () => {
 test('service worker caches map tile hosts only, never the data services', () => {
   const m = /const TILE_HOSTS = (\/.*\/);/.exec(sw);
   const re = eval(m[1]);
-  for (const ok of ['a.tile.opentopomap.org', 'tile.openstreetmap.org', 'basemap.nationalmap.gov', 'services.arcgisonline.com', 'elevation-tiles-prod.s3.amazonaws.com']) assert.ok(re.test(ok), ok);
+  for (const ok of ['a.tile.opentopomap.org', 'tile.openstreetmap.org', 'basemap.nationalmap.gov', 'services.arcgisonline.com', 'server.arcgisonline.com', 'elevation-tiles-prod.s3.amazonaws.com']) assert.ok(re.test(ok), ok);
   for (const no of ['carto.nationalmap.gov', 'apps.fs.usda.gov', 'overpass-api.de', 'nominatim.openstreetmap.org']) assert.ok(!re.test(no), no);
 });
