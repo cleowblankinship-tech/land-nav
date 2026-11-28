@@ -3,7 +3,8 @@
 import { toMGRS } from './geo.js';
 import { Dem } from './dem.js';
 import { contoursFromElevation, INTERVALS, levelLabel } from './contours.js';
-import { fetchTrails, TRAIL_STYLE } from './osm.js';
+import { fetchTrails } from './osm.js';
+import { fetchExtraTrails, summarize } from './trailsources.js';
 import { store } from './store.js';
 import {
   PAPER, M_PER_MM, makeUtm, frameSize, planSheets, tileLayer, enToMm, gridLines, convergence,
@@ -30,6 +31,7 @@ $('decl').value = saved.decl ?? store.get('ln.decl', 7);
 $('outline').checked = saved.outline ?? false;
 $('contour').value = saved.contour ?? '10m';
 $('trails').checked = saved.trails ?? true;
+$('more').checked = saved.more ?? true;
 
 let renderToken = 0;
 let dataCache = { key: '', lines: [], trails: [] };
@@ -41,24 +43,29 @@ async function loadData(plan, utm, opts) {
   const lls = plan.sheets.flatMap((s) => [[0, 0], [s.Wm, 0], [0, s.Hm], [s.Wm, s.Hm]].map(([dx, dy]) => utm.inv(s.e0 + dx, s.n0 + dy)));
   const pad = 0.003;
   const bbox = [Math.min(...lls.map((p) => p.lat)) - pad, Math.min(...lls.map((p) => p.lon)) - pad, Math.max(...lls.map((p) => p.lat)) + pad, Math.max(...lls.map((p) => p.lon)) + pad];
-  const key = `${bbox.map((v) => v.toFixed(4)).join(',')}|${wantC ? opts.contour : '-'}|${wantT}`;
+  const wantMore = wantT && opts.more;
+  const key = `${bbox.map((v) => v.toFixed(4)).join(',')}|${wantC ? opts.contour : '-'}|${wantT}|${wantMore}`;
   const spec = INTERVALS[opts.contour];
   if (dataCache.key !== key) {
-    let lines = [], trails = [];
+    let lines = [], trails = [], extraNote = '';
     const errs = [];
     await Promise.all([
       wantC ? Dem.load(bbox, { maxZoom: 15, maxTiles: 80 }).then((dem) => {
         lines = contoursFromElevation((la, lo) => dem.elevation(la, lo), bbox, { intervalM: spec.intervalM, stepM: 10 });
       }).catch((e) => errs.push(`contours: ${e.message}`)) : null,
       wantT ? fetchTrails(bbox).then((t) => { trails = t; }).catch((e) => errs.push(`trails: ${e.message}`)) : null,
+      wantMore ? fetchExtraTrails(bbox).then((x) => {
+        for (const list of Object.values(x.lines)) trails = trails.concat(list.map((t) => ({ ...t, restricted: false })));
+        extraNote = summarize(x);
+      }).catch(() => {}) : null,
     ]);
-    dataCache = { key, lines, trails, errs };
+    dataCache = { key, lines, trails, errs, extraNote };
   }
-  return { lines: dataCache.lines, trails: dataCache.trails, unit: spec?.unit ?? 'm', errs: dataCache.errs ?? [] };
+  return { lines: dataCache.lines, trails: dataCache.trails, unit: spec?.unit ?? 'm', errs: dataCache.errs ?? [], extraNote: dataCache.extraNote ?? '' };
 }
 
 async function render() {
-  const opts = { paper: $('paper').value, orient: $('orient').value, base: $('base').value, decl: parseFloat($('decl').value) || 0, outline: $('outline').checked, contour: $('contour').value, trails: $('trails').checked };
+  const opts = { paper: $('paper').value, orient: $('orient').value, base: $('base').value, decl: parseFloat($('decl').value) || 0, outline: $('outline').checked, contour: $('contour').value, trails: $('trails').checked, more: $('more').checked };
   store.set('ln.printopts', opts);
   store.set('ln.decl', opts.decl);
   const root = $('sheets');
@@ -82,7 +89,7 @@ async function render() {
   const data = await loadData(plan, utm, opts);
   if (token !== renderToken) return;
   if (data.errs?.length) $('info').innerHTML += `<br><b>Could not load ${esc(data.errs.join(', '))}. Printing without it.</b>`;
-  else if (wantData) $('info').innerHTML = $('info').innerHTML.replace('<br>Loading elevation and trails…', `<br>${data.lines.length} contour lines and ${data.trails.length} trails and roads.`);
+  else if (wantData) $('info').innerHTML = $('info').innerHTML.replace('<br>Loading elevation and trails…', `<br>${data.lines.length} contour lines and ${data.trails.length} trails and roads.${data.extraNote ? ` Extra sources: ${esc(data.extraNote)}.` : ''}`);
   root.innerHTML = plan.sheets.map((s, i) => sheetHtml(s, i, plan.sheets.length, f, utm, opts, gamma, data)).join('');
 }
 
@@ -221,7 +228,7 @@ function sheetHtml(s, idx, total, f, utm, opts, gamma, data) {
   </section>`;
 }
 
-for (const id of ['paper', 'orient', 'base', 'decl', 'outline', 'contour', 'trails']) $(id).addEventListener('change', render);
+for (const id of ['paper', 'orient', 'base', 'decl', 'outline', 'contour', 'trails', 'more']) $(id).addEventListener('change', render);
 $('printBtn').onclick = () => window.print();
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
