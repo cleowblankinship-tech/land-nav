@@ -18,6 +18,7 @@ phone's GPS only *confirms* a find. Static site, no backend, no accounts. Works 
 
 * **Map layers** in Build a course draws contour lines (5 m, 10 m, 20 m or 40 ft) and a trails and roads layer over any basemap.
   Contours are computed in the browser from free terrain tiles (marching squares), so they get finer as you zoom in; trails come from OpenStreetMap.
+* **More trail sources:** USGS National Map and Forest Service trails are queried live and drawn next to OpenStreetMap (brown, purple dotted, green dashed). They also count as reachable ground for the Stay near trails filter, and can be added to the print sheets. The status line shows how many each source returned or why one failed.
 * The basemap menu also has **Esri USA Topo**, which carries USGS contours and trails.
 * The 1:25,000 print sheets can include the same contours (with index labels) and trails as vector lines, with or without a base map.
 * Military land: a base polygon (`landuse=military`) is not treated as off limits, but mapped ranges and danger areas are avoided.

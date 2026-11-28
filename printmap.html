@@ -30,12 +30,13 @@
   <div class="grid2">
     <label>Paper<select id="paper"><option value="letter">Letter</option><option value="a4">A4</option></select></label>
     <label>Orientation<select id="orient"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
-    <label>Map<select id="base"><option value="otm">OpenTopoMap</option><option value="esri">Esri USA Topo</option><option value="usgs">USGS Topo</option><option value="img">USGS Imagery</option><option value="none">White, no base map</option></select></label>
+    <label>Map<select id="base"><option value="otm">OpenTopoMap</option><option value="esri">Esri USA Topo</option><option value="usgs">USGS Topo</option><option value="img">USGS Imagery</option><option value="shade">Clean terrain, hillshade only</option><option value="none">White, no base map</option></select></label>
     <label>Declination in degrees east<input id="decl" type="number" step="0.5" inputmode="decimal"></label>
   </div>
   <div class="grid2">
     <label>Contour lines<select id="contour"><option value="none">None</option><option value="5m">5 m</option><option value="10m" selected>10 m</option><option value="20m">20 m</option><option value="40ft">40 ft</option></select></label>
     <label class="check" style="align-self:end"><input id="trails" type="checkbox" checked> Trails and roads</label>
+    <label class="check"><input id="more" type="checkbox" checked> Add USGS and Forest Service trails</label>
   </div>
   <label class="check"><input id="outline" type="checkbox"> Show area outline</label>
   <div id="info" class="banner"></div>

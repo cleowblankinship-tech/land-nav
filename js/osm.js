@@ -184,7 +184,8 @@ export function areaRule(t) {
 export function lineRule(t) {
   if (t.highway) {
     if (NOT_REAL_HW.has(t.highway)) return null;
-    if (t.access === 'private' || t.access === 'no') return { kind: 'private road', buffer: 15, trail: false };
+    // Private or no-access roads are common on military land. They still count as reachable ground
+    // and are no longer fenced off, since the user is the one deciding where they may walk.
     if (TRAIL_HW.has(t.highway)) return { kind: 'trail', buffer: 0, trail: true };
     return { kind: 'road', buffer: 20, trail: true };
   }

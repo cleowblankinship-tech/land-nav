@@ -2,6 +2,7 @@ import { haversine, toMGRS, snapToMGRS, makeProjection, pointInRing, milesToM, m
 import { buildPool, generateCourse, regeneratePoint, courseLength, mulberry32 } from './generate.js';
 import { findBoundaries, fetchConstraints, fetchTrails, searchPlace, bboxOfLL, TRAIL_STYLE } from './osm.js';
 import { contoursFromElevation, INTERVALS, levelLabel } from './contours.js';
+import { fetchExtraTrails, summarize, SOURCE_STYLE } from './trailsources.js';
 import { DEFAULTS, makeCourse, encodeCourse, makePointIds, mgrs8, fmtLatLon } from './course.js';
 import { createGridLayer } from './grid.js';
 import { store } from './store.js';
@@ -104,7 +105,20 @@ function loadDraft() {
 const map = L.map('map', { zoomControl: true, attributionControl: false }).setView([38.8685, -104.7518], 14);
 L.control.attribution({ prefix: false }).addTo(map);
 const bases = makeBases();
-bases['OpenTopoMap'].addTo(map);
+// Base map picker in the panel (the small layers button on the map still works too).
+const baseSel = $('baseSel');
+for (const name of Object.keys(bases)) baseSel.add(new Option(name, name));
+let currentBase = store.get('ln.base');
+if (!bases[currentBase]) currentBase = 'OpenTopoMap';
+bases[currentBase].addTo(map);
+baseSel.value = currentBase;
+baseSel.onchange = () => {
+  map.removeLayer(bases[currentBase]);
+  currentBase = baseSel.value;
+  bases[currentBase].addTo(map).bringToBack();
+  store.set('ln.base', currentBase);
+};
+
 const gridLayer = createGridLayer(map);
 const boundaryLayer = L.layerGroup().addTo(map);
 const exclLayer = L.layerGroup();
@@ -112,6 +126,7 @@ const trailLayer = L.layerGroup();
 const courseLayer = L.layerGroup().addTo(map);
 const drawLayer = L.layerGroup().addTo(map);
 L.control.layers(bases, { 'MGRS grid': gridLayer, 'Course points': courseLayer }, { collapsed: true }).addTo(map);
+map.on('baselayerchange', (e) => { currentBase = e.name; baseSel.value = e.name; store.set('ln.base', e.name); });
 L.control.scale({ imperial: true, metric: true }).addTo(map);
 
 // Phone layout: the map shrinks when you scroll the options so they get the screen,
@@ -318,19 +333,21 @@ function openCourse(id) {
 // Contours (built from elevation tiles) and trails (OpenStreetMap) for whatever the map shows.
 const contourLayer = L.layerGroup().addTo(map);
 const trailOverlay = L.layerGroup().addTo(map);
-let ov = { bbox: null, dem: null, trails: null, lines: null, lineKey: '' };
+let ov = { bbox: null, dem: null, trails: null, extra: null, lines: null, lineKey: '' };
 let ovToken = 0;
 let ovTimer = null;
-const ovPrefs = store.get('ln.overlays', { contours: false, trails: false, interval: '10m' });
+const ovPrefs = store.get('ln.overlays', { contours: false, trails: false, interval: '10m', more: true });
 $('ovContours').checked = ovPrefs.contours;
 $('ovTrails').checked = ovPrefs.trails;
+$('ovMore').checked = ovPrefs.more ?? true;
 $('ovInterval').value = ovPrefs.interval;
 const ovStatus = (t) => { $('ovStatus').textContent = t; };
 const insideBox = (box, b) => box && b.getSouth() >= box[0] && b.getWest() >= box[1] && b.getNorth() <= box[2] && b.getEast() <= box[3];
 
 async function refreshOverlays() {
   const wantC = $('ovContours').checked, wantT = $('ovTrails').checked;
-  store.set('ln.overlays', { contours: wantC, trails: wantT, interval: $('ovInterval').value });
+  const wantMore = wantT && $('ovMore').checked;
+  store.set('ln.overlays', { contours: wantC, trails: wantT, interval: $('ovInterval').value, more: $('ovMore').checked });
   contourLayer.clearLayers();
   trailOverlay.clearLayers();
   if (!wantC && !wantT) return ovStatus('Zoom in to a few kilometers to use these.');
@@ -339,16 +356,17 @@ async function refreshOverlays() {
   if (map.getZoom() < 12 || spanKm > 30) return ovStatus('Zoom in more to load contours and trails.');
   const token = ++ovToken;
   try {
-    if (!insideBox(ov.bbox, view) || (wantC && !ov.dem) || (wantT && !ov.trails)) {
+    if (!insideBox(ov.bbox, view) || (wantC && !ov.dem) || (wantT && !ov.trails) || (wantMore && !ov.extra)) {
       const p = view.pad(0.3);
       const box = [p.getSouth(), p.getWest(), p.getNorth(), p.getEast()];
       const fresh = !insideBox(ov.bbox, view);
-      if (fresh) ov = { bbox: box, dem: null, trails: null, lines: null, lineKey: '' };
+      if (fresh) ov = { bbox: box, dem: null, trails: null, extra: null, lines: null, lineKey: '' };
       const use = fresh ? box : ov.bbox;
       ovStatus('Loading map layers…');
       const jobs = [];
       if (wantC && !ov.dem) jobs.push(Dem.load(use, { maxZoom: 15, maxTiles: 40 }).then((d) => { ov.dem = d; }));
       if (wantT && !ov.trails) jobs.push(fetchTrails(use).then((t) => { ov.trails = t; }));
+      if (wantMore && !ov.extra) jobs.push(fetchExtraTrails(use).then((x) => { ov.extra = x; }));
       await Promise.all(jobs);
       if (token !== ovToken) return;
     }
@@ -373,16 +391,23 @@ async function refreshOverlays() {
     if (wantT && ov.trails) {
       for (const t of ov.trails) {
         const st = TRAIL_STYLE[t.kind];
-        L.polyline(t.pts.map((p) => [p.lat, p.lon]), { color: t.restricted ? '#a4161a' : st.color, weight: st.weight, dashArray: st.dashArray, opacity: 0.95, interactive: false }).addTo(trailOverlay);
+        L.polyline(t.pts.map((p) => [p.lat, p.lon]), { color: st.color, weight: st.weight, dashArray: st.dashArray, opacity: 0.95, interactive: false }).addTo(trailOverlay);
       }
-      notes.push(`${ov.trails.length} trails and roads`);
+      notes.push(`OpenStreetMap ${ov.trails.length}`);
     }
-    ovStatus(notes.length ? `Showing ${notes.join(' and ')}.` : '');
+    if (wantMore && ov.extra) {
+      for (const [key, list] of Object.entries(ov.extra.lines)) {
+        const st = SOURCE_STYLE[key];
+        for (const t of list) L.polyline(t.pts.map((p) => [p.lat, p.lon]), { color: st.color, weight: st.weight, dashArray: st.dashArray, opacity: 0.95, interactive: false }).addTo(trailOverlay);
+      }
+      notes.push(summarize(ov.extra));
+    }
+    ovStatus(notes.length ? `Showing ${notes.join('. ')}.` : '');
   } catch (e) {
     if (token === ovToken) ovStatus(`Could not load layers: ${e.message}`);
   }
 }
-for (const id of ['ovContours', 'ovTrails', 'ovInterval']) $(id).addEventListener('change', refreshOverlays);
+for (const id of ['ovContours', 'ovTrails', 'ovMore', 'ovInterval']) $(id).addEventListener('change', refreshOverlays);
 map.on('moveend', () => {
   if (!$('ovContours').checked && !$('ovTrails').checked) return;
   clearTimeout(ovTimer);
@@ -521,7 +546,7 @@ function renderAll() {
     $('startInfo').innerHTML = `<span class="coord">${mgrs8(S.start)}</span> · ${fmtLatLon(S.start)}`;
   } else $('startInfo').textContent = 'Not set.';
   $('clearStart').classList.toggle('hidden', !S.start);
-  if (S.start && S.points.length) {
+  if (S.start && S.points.length && $('showRoute').checked) {
     const seq = [S.start, ...S.points, ...(S.settings.endAtStart ? [S.start] : [])];
     L.polyline(seq.map((p) => [p.lat, p.lon]), { color: '#1c2410', weight: 2.5, dashArray: '7 6', interactive: false }).addTo(courseLayer);
   }
@@ -544,7 +569,7 @@ function renderAll() {
   if (fillExcl) exclLayer.addTo(map); else exclLayer.remove();
   if (fillTrails) trailLayer.addTo(map); else trailLayer.remove();
 }
-$('showExcl').onchange = $('showTrails').onchange = renderAll;
+$('showExcl').onchange = $('showTrails').onchange = $('showRoute').onchange = renderAll;
 
 function renderTotal() {
   const el = $('total');
@@ -633,6 +658,11 @@ async function loadConstraints() {
   status('Loading map data…');
   try {
     S.constraints = await fetchConstraints(bb);
+    if ($('ovMore').checked) {
+      // OpenStreetMap can be thin on military land, so government trails also count as reachable ground
+      const extra = await fetchExtraTrails(bb).catch(() => null);
+      if (extra) for (const list of Object.values(extra.lines)) for (const t of list) S.constraints.trails.push({ pts: t.pts });
+    }
     S.constraintsKey = key;
     status(`Map data loaded. ${S.constraints.trails.length} trails and roads, ${S.constraints.avoidAreas.length} avoided areas.`, 'ok');
     return true;
