@@ -1,6 +1,7 @@
 import { haversine, toMGRS, snapToMGRS, makeProjection, pointInRing, milesToM, mToMiles } from './geo.js';
 import { buildPool, generateCourse, regeneratePoint, courseLength, mulberry32 } from './generate.js';
-import { findBoundaries, fetchConstraints, searchPlace, bboxOfLL } from './osm.js';
+import { findBoundaries, fetchConstraints, fetchTrails, searchPlace, bboxOfLL, TRAIL_STYLE } from './osm.js';
+import { contoursFromElevation, INTERVALS, levelLabel } from './contours.js';
 import { DEFAULTS, makeCourse, encodeCourse, makePointIds, mgrs8, fmtLatLon } from './course.js';
 import { createGridLayer } from './grid.js';
 import { store } from './store.js';
@@ -312,6 +313,82 @@ function openCourse(id) {
   $('libBox').open = false;
   panelEl.scrollTop = 0;
 }
+
+// ----------------------------------------------------------- map layers ---
+// Contours (built from elevation tiles) and trails (OpenStreetMap) for whatever the map shows.
+const contourLayer = L.layerGroup().addTo(map);
+const trailOverlay = L.layerGroup().addTo(map);
+let ov = { bbox: null, dem: null, trails: null, lines: null, lineKey: '' };
+let ovToken = 0;
+let ovTimer = null;
+const ovPrefs = store.get('ln.overlays', { contours: false, trails: false, interval: '10m' });
+$('ovContours').checked = ovPrefs.contours;
+$('ovTrails').checked = ovPrefs.trails;
+$('ovInterval').value = ovPrefs.interval;
+const ovStatus = (t) => { $('ovStatus').textContent = t; };
+const insideBox = (box, b) => box && b.getSouth() >= box[0] && b.getWest() >= box[1] && b.getNorth() <= box[2] && b.getEast() <= box[3];
+
+async function refreshOverlays() {
+  const wantC = $('ovContours').checked, wantT = $('ovTrails').checked;
+  store.set('ln.overlays', { contours: wantC, trails: wantT, interval: $('ovInterval').value });
+  contourLayer.clearLayers();
+  trailOverlay.clearLayers();
+  if (!wantC && !wantT) return ovStatus('Zoom in to a few kilometers to use these.');
+  const view = map.getBounds();
+  const spanKm = (view.getNorth() - view.getSouth()) * 111;
+  if (map.getZoom() < 12 || spanKm > 30) return ovStatus('Zoom in more to load contours and trails.');
+  const token = ++ovToken;
+  try {
+    if (!insideBox(ov.bbox, view) || (wantC && !ov.dem) || (wantT && !ov.trails)) {
+      const p = view.pad(0.3);
+      const box = [p.getSouth(), p.getWest(), p.getNorth(), p.getEast()];
+      const fresh = !insideBox(ov.bbox, view);
+      if (fresh) ov = { bbox: box, dem: null, trails: null, lines: null, lineKey: '' };
+      const use = fresh ? box : ov.bbox;
+      ovStatus('Loading map layers…');
+      const jobs = [];
+      if (wantC && !ov.dem) jobs.push(Dem.load(use, { maxZoom: 15, maxTiles: 40 }).then((d) => { ov.dem = d; }));
+      if (wantT && !ov.trails) jobs.push(fetchTrails(use).then((t) => { ov.trails = t; }));
+      await Promise.all(jobs);
+      if (token !== ovToken) return;
+    }
+    const notes = [];
+    if (wantC && ov.dem) {
+      const spec = INTERVALS[$('ovInterval').value];
+      const key = $('ovInterval').value;
+      if (!ov.lines || ov.lineKey !== key) {
+        const spanM = Math.max(ov.bbox[2] - ov.bbox[0], 0.001) * 111195;
+        ov.lines = contoursFromElevation((la, lo) => ov.dem.elevation(la, lo), ov.bbox, { intervalM: spec.intervalM, stepM: Math.max(10, spanM / 700) });
+        ov.lineKey = key;
+      }
+      for (const l of ov.lines) {
+        L.polyline(l.pts, { color: '#8b5a2b', weight: l.index ? 1.8 : 0.9, opacity: 0.9, interactive: false }).addTo(contourLayer);
+        if (l.index && l.pts.length > 30) {
+          const m = l.pts[Math.floor(l.pts.length / 2)];
+          L.marker(m, { interactive: false, icon: L.divIcon({ className: 'contour-lbl', html: levelLabel(l.level, spec.unit), iconSize: [0, 0] }) }).addTo(contourLayer);
+        }
+      }
+      notes.push(`${spec.label} contours`);
+    }
+    if (wantT && ov.trails) {
+      for (const t of ov.trails) {
+        const st = TRAIL_STYLE[t.kind];
+        L.polyline(t.pts.map((p) => [p.lat, p.lon]), { color: t.restricted ? '#a4161a' : st.color, weight: st.weight, dashArray: st.dashArray, opacity: 0.95, interactive: false }).addTo(trailOverlay);
+      }
+      notes.push(`${ov.trails.length} trails and roads`);
+    }
+    ovStatus(notes.length ? `Showing ${notes.join(' and ')}.` : '');
+  } catch (e) {
+    if (token === ovToken) ovStatus(`Could not load layers: ${e.message}`);
+  }
+}
+for (const id of ['ovContours', 'ovTrails', 'ovInterval']) $(id).addEventListener('change', refreshOverlays);
+map.on('moveend', () => {
+  if (!$('ovContours').checked && !$('ovTrails').checked) return;
+  clearTimeout(ovTimer);
+  ovTimer = setTimeout(refreshOverlays, 700);
+});
+if (ovPrefs.contours || ovPrefs.trails) setTimeout(refreshOverlays, 300);
 
 // ------------------------------------------------------- clear / restart ---
 function cancelDraw() {

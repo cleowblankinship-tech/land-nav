@@ -1,18 +1,24 @@
 // Builds exact-scale 1:25,000 sheets: grid, tiles, scale bar, calibration line.
 // Course points are never drawn here.
 import { toMGRS } from './geo.js';
+import { Dem } from './dem.js';
+import { contoursFromElevation, INTERVALS, levelLabel } from './contours.js';
+import { fetchTrails, TRAIL_STYLE } from './osm.js';
 import { store } from './store.js';
 import {
   PAPER, M_PER_MM, makeUtm, frameSize, planSheets, tileLayer, enToMm, gridLines, convergence,
 } from './print.js';
 
 const $ = (id) => document.getElementById(id);
-const ZOOM = 16;
 const BASES = {
+  none: null,
+  esri: (z, x, y) => `https://services.arcgisonline.com/ArcGIS/rest/services/USA_Topo_Maps/MapServer/tile/${z}/${y}/${x}`,
   otm: (z, x, y) => `https://a.tile.opentopomap.org/${z}/${x}/${y}.png`,
   usgs: (z, x, y) => `https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/${z}/${y}/${x}`,
   img: (z, x, y) => `https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${z}/${y}/${x}`,
 };
+// highest zoom each map actually has; tiles above it are blank
+const NATIVE_ZOOM = { otm: 16, esri: 15, usgs: 16, img: 16, none: 16 };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const req = store.get('ln.printreq');
@@ -22,9 +28,37 @@ $('orient').value = saved.orient ?? 'portrait';
 $('base').value = saved.base ?? 'otm';
 $('decl').value = saved.decl ?? store.get('ln.decl', 7);
 $('outline').checked = saved.outline ?? false;
+$('contour').value = saved.contour ?? '10m';
+$('trails').checked = saved.trails ?? true;
 
-function render() {
-  const opts = { paper: $('paper').value, orient: $('orient').value, base: $('base').value, decl: parseFloat($('decl').value) || 0, outline: $('outline').checked };
+let renderToken = 0;
+let dataCache = { key: '', lines: [], trails: [] };
+
+/** Contours and trails for every sheet at once (one elevation load, one trail query). */
+async function loadData(plan, utm, opts) {
+  const wantC = opts.contour !== 'none', wantT = opts.trails;
+  if (!wantC && !wantT) return { lines: [], trails: [], unit: 'm' };
+  const lls = plan.sheets.flatMap((s) => [[0, 0], [s.Wm, 0], [0, s.Hm], [s.Wm, s.Hm]].map(([dx, dy]) => utm.inv(s.e0 + dx, s.n0 + dy)));
+  const pad = 0.003;
+  const bbox = [Math.min(...lls.map((p) => p.lat)) - pad, Math.min(...lls.map((p) => p.lon)) - pad, Math.max(...lls.map((p) => p.lat)) + pad, Math.max(...lls.map((p) => p.lon)) + pad];
+  const key = `${bbox.map((v) => v.toFixed(4)).join(',')}|${wantC ? opts.contour : '-'}|${wantT}`;
+  const spec = INTERVALS[opts.contour];
+  if (dataCache.key !== key) {
+    let lines = [], trails = [];
+    const errs = [];
+    await Promise.all([
+      wantC ? Dem.load(bbox, { maxZoom: 15, maxTiles: 80 }).then((dem) => {
+        lines = contoursFromElevation((la, lo) => dem.elevation(la, lo), bbox, { intervalM: spec.intervalM, stepM: 10 });
+      }).catch((e) => errs.push(`contours: ${e.message}`)) : null,
+      wantT ? fetchTrails(bbox).then((t) => { trails = t; }).catch((e) => errs.push(`trails: ${e.message}`)) : null,
+    ]);
+    dataCache = { key, lines, trails, errs };
+  }
+  return { lines: dataCache.lines, trails: dataCache.trails, unit: spec?.unit ?? 'm', errs: dataCache.errs ?? [] };
+}
+
+async function render() {
+  const opts = { paper: $('paper').value, orient: $('orient').value, base: $('base').value, decl: parseFloat($('decl').value) || 0, outline: $('outline').checked, contour: $('contour').value, trails: $('trails').checked };
   store.set('ln.printopts', opts);
   store.set('ln.decl', opts.decl);
   const root = $('sheets');
@@ -42,17 +76,59 @@ function render() {
   $('info').innerHTML = `<b>${plan.sheets.length} ${plan.sheets.length === 1 ? 'sheet' : 'sheets'}</b>, each ${(plan.Wm / 1000).toFixed(1)} by ${(plan.Hm / 1000).toFixed(1)} km. Neighbouring sheets overlap by 1 km.`;
   $('printBtn').disabled = false;
   const gamma = convergence(utm, c.lat, c.lon);
-  root.innerHTML = plan.sheets.map((s, i) => sheetHtml(s, i, plan.sheets.length, f, utm, opts, gamma)).join('');
+  const token = ++renderToken;
+  const wantData = opts.contour !== 'none' || opts.trails;
+  if (wantData) $('info').innerHTML += '<br>Loading elevation and trails…';
+  const data = await loadData(plan, utm, opts);
+  if (token !== renderToken) return;
+  if (data.errs?.length) $('info').innerHTML += `<br><b>Could not load ${esc(data.errs.join(', '))}. Printing without it.</b>`;
+  else if (wantData) $('info').innerHTML = $('info').innerHTML.replace('<br>Loading elevation and trails…', `<br>${data.lines.length} contour lines and ${data.trails.length} trails and roads.`);
+  root.innerHTML = plan.sheets.map((s, i) => sheetHtml(s, i, plan.sheets.length, f, utm, opts, gamma, data)).join('');
 }
 
-function sheetHtml(s, idx, total, f, utm, opts, gamma) {
+// Project lat/lon polylines onto a sheet (mm) and return path data, dropping points < 0.15 mm apart.
+function toPath(pts, s, utm, W, H) {
+  let d = '', lx = null, ly = null, any = false;
+  for (const p of pts) {
+    const [E, N] = utm.fwd(p[0] ?? p.lat, p[1] ?? p.lon);
+    const [x, y] = enToMm(s, E, N);
+    if (lx !== null && Math.abs(x - lx) < 0.15 && Math.abs(y - ly) < 0.15) continue;
+    d += `${d ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`;
+    if (x > -5 && x < W + 5 && y > -5 && y < H + 5) any = true;
+    lx = x; ly = y;
+  }
+  return any ? d : '';
+}
+
+/** Index contour labels: one about every 90 mm along the line, upright, away from the frame edge. */
+function contourLabels(line, s, utm, W, H, unit) {
+  const mm = line.pts.map((p) => { const [E, N] = utm.fwd(p[0], p[1]); return enToMm(s, E, N); });
+  const out = [];
+  let acc = 60;
+  for (let i = 1; i < mm.length; i++) {
+    const [x0, y0] = mm[i - 1], [x1, y1] = mm[i];
+    acc += Math.hypot(x1 - x0, y1 - y0);
+    if (acc < 90) continue;
+    const x = (x0 + x1) / 2, y = (y0 + y1) / 2;
+    if (x < 8 || x > W - 8 || y < 8 || y > H - 8) continue;
+    acc = 0;
+    let a = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI;
+    if (a > 90) a -= 180;
+    if (a < -90) a += 180;
+    out.push(`<text transform="translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${a.toFixed(1)})" text-anchor="middle" font-size="2.3" font-weight="700" fill="#6b3f12" stroke="#fff" stroke-width="0.7" paint-order="stroke">${levelLabel(line.level, unit)}</text>`);
+  }
+  return out.join('');
+}
+
+function sheetHtml(s, idx, total, f, utm, opts, gamma, data) {
   const left = f.margin + f.gutter;
   const top = f.margin + f.header + f.gutter;
+  const ZOOM = Math.min(16, NATIVE_ZOOM[opts.base]);
   const L = tileLayer(utm, s, ZOOM);
   const t = L.tiles;
   const url = BASES[opts.base];
   let imgs = '';
-  for (let ty = t.ty0; ty <= t.ty1; ty++) {
+  if (url) for (let ty = t.ty0; ty <= t.ty1; ty++) {
     for (let tx = t.tx0; tx <= t.tx1; tx++) {
       imgs += `<img alt="" loading="eager" src="${url(ZOOM, tx, ty)}" style="left:${tx * 256 - t.X0}px;top:${ty * 256 - t.Y0}px">`;
     }
@@ -90,6 +166,27 @@ function sheetHtml(s, idx, total, f, utm, opts, gamma) {
       return `<path d="${d}" fill="none" stroke="#1f6b2e" stroke-width="0.5" stroke-dasharray="2 1.2"/>`;
     }).join('');
   }
+  // contours and trails as vector lines
+  let topo = '';
+  if (data.lines.length) {
+    const thin = [], thick = [], lbl = [];
+    for (const l of data.lines) {
+      const d = toPath(l.pts, s, utm, W, H);
+      if (!d) continue;
+      (l.index ? thick : thin).push(d);
+      if (l.index) lbl.push(contourLabels(l, s, utm, W, H, data.unit));
+    }
+    topo += `<path d="${thin.join('')}" fill="none" stroke="#a0622d" stroke-width="0.14" stroke-linejoin="round"/>
+      <path d="${thick.join('')}" fill="none" stroke="#8b5a2b" stroke-width="0.32" stroke-linejoin="round"/>${lbl.join('')}`;
+  }
+  if (data.trails.length) {
+    const by = { road: [], track: [], path: [] };
+    for (const t of data.trails) { const d = toPath(t.pts, s, utm, W, H); if (d) by[t.kind].push(d); }
+    topo += `<path d="${by.road.join('')}" fill="none" stroke="#444" stroke-width="0.5"/>
+      <path d="${by.track.join('')}" fill="none" stroke="#8a4b08" stroke-width="0.4"/>
+      <path d="${by.path.join('')}" fill="none" stroke="#3b1d06" stroke-width="0.35" stroke-dasharray="1.3 0.9"/>`;
+  }
+  const key = [data.lines.length ? `Contours ${INTERVALS[opts.contour].label}` : '', data.trails.length ? 'Dashed brown trails, solid brown tracks, grey roads' : ''].filter(Boolean).join('. ');
   // footer: scale bar (1 km = 40 mm, 100 m steps), 100 mm calibration line, declination diagram
   const fy = H + 16; // footer baseline relative to frame top
   let bar = `<text x="0" y="${fy - 1.5}" font-size="2.6">Scale 1:25 000. Grid squares are 1 km. 1 km = 40 mm.</text>`;
@@ -108,7 +205,7 @@ function sheetHtml(s, idx, total, f, utm, opts, gamma) {
     `<text x="${dx - 3}" y="${fy + 8}" font-size="2.4" text-anchor="end">G-M angle ${gm.toFixed(1)}° east</text>`;
   const title = `<text x="0" y="-9" font-size="4.2" font-weight="700">${esc(req.name || 'Course area')}</text>
     <text x="${W}" y="-9" font-size="3" text-anchor="end">Sheet ${idx + 1} of ${total}</text>
-    <text x="0" y="${H + 10}" font-size="2.4">MGRS grid ${esc(squares.join(' / '))}. WGS84. Declination ${opts.decl}° east.</text>`;
+    <text x="0" y="${H + 10}" font-size="2.4">MGRS grid ${esc(squares.join(' / '))}. WGS84. Declination ${opts.decl}° east.${key ? ' ' + esc(key) + '.' : ''}</text>`;
   return `<section class="sheet" style="width:${f.paperW}mm;height:${f.paperH - 1}mm">
     <div class="frame" style="left:${left}mm;top:${top}mm;width:${W}mm;height:${H}mm">
       <div class="tiles" style="transform:matrix(${L.matrix.map((v) => v.toFixed(8)).join(',')})">${imgs}</div>
@@ -116,7 +213,7 @@ function sheetHtml(s, idx, total, f, utm, opts, gamma) {
     <svg class="overlay" style="left:${left}mm;top:${top}mm" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}" overflow="visible">
       <style>.g{stroke:#8b1a1a;stroke-width:0.25}.t{stroke:#8b1a1a;stroke-width:0.25}</style>
       <clipPath id="c${idx}"><rect x="0" y="0" width="${W}" height="${H}"/></clipPath>
-      <g clip-path="url(#c${idx})">${gl.filter((x) => x.startsWith('<line')).join('')}${tick.join('')}${outline}</g>
+      <g clip-path="url(#c${idx})">${topo}${gl.filter((x) => x.startsWith('<line')).join('')}${tick.join('')}${outline}</g>
       ${gl.filter((x) => x.startsWith('<text')).join('')}
       <rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="#000" stroke-width="0.4"/>
       ${title}${bar}${cal}${decl}
@@ -124,7 +221,7 @@ function sheetHtml(s, idx, total, f, utm, opts, gamma) {
   </section>`;
 }
 
-for (const id of ['paper', 'orient', 'base', 'decl', 'outline']) $(id).addEventListener('change', render);
+for (const id of ['paper', 'orient', 'base', 'decl', 'outline', 'contour', 'trails']) $(id).addEventListener('change', render);
 $('printBtn').onclick = () => window.print();
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

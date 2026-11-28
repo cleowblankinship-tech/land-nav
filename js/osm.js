@@ -119,8 +119,8 @@ export async function findBoundaries(bbox, name = '', opts) {
   const b = bb(bbox);
   const q = `[out:json][timeout:60];(
     nwr["leisure"~"^(park|nature_reserve)$"]${nm}(${b});
-    nwr["boundary"~"^(protected_area|national_park)$"]${nm}(${b});
-    nwr["landuse"~"^(recreation_ground|forest)$"]${nm}(${b});
+    nwr["boundary"~"^(protected_area|national_park|military)$"]${nm}(${b});
+    nwr["landuse"~"^(recreation_ground|forest|military)$"]${nm}(${b});
   );out geom;`;
   return parseBoundaries(await overpass(q, opts));
 }
@@ -154,11 +154,13 @@ const WATER_AREAS = new Set(['water', 'wetland', 'bay']);
 const ROCK_AREAS = new Set(['bare_rock', 'scree']);
 const DEV_LANDUSE = new Set([
   'residential', 'commercial', 'industrial', 'retail', 'construction', 'quarry',
-  'landfill', 'cemetery', 'farmland', 'farmyard', 'military', 'railway',
+  'landfill', 'cemetery', 'farmland', 'farmyard', 'railway',
 ]);
 const DEV_LEISURE = new Set([
   'golf_course', 'pitch', 'swimming_pool', 'stadium', 'track', 'playground', 'garden', 'sports_centre', 'marina',
 ]);
+// military=* sites that people must not be walked into (landuse=military alone is just the base)
+const MIL_SITES = new Set(['range', 'danger_area', 'airfield', 'ammunition', 'bunker', 'barracks', 'checkpoint', 'explosives', 'naval_base', 'nuclear_explosion_site']);
 const TRAIL_HW = new Set([
   'path', 'track', 'footway', 'bridleway', 'cycleway', 'steps', 'pedestrian', 'living_street',
 ]);
@@ -172,6 +174,7 @@ export function areaRule(t) {
   if (ROCK_AREAS.has(t.natural)) return { kind: 'rock', buffer: 10 };
   if (DEV_LANDUSE.has(t.landuse)) return { kind: 'developed', buffer: 25 };
   if (DEV_LEISURE.has(t.leisure)) return { kind: 'developed', buffer: 10 };
+  if (MIL_SITES.has(t.military)) return { kind: 'military site', buffer: 50 };
   if (t.amenity === 'parking') return { kind: 'parking', buffer: 10 };
   if (t.access === 'private' || t.access === 'no') return { kind: 'private', buffer: 10 };
   return null;
@@ -228,10 +231,11 @@ export async function fetchConstraints(bbox, opts) {
   const b = bb(bbox);
   const q = `[out:json][timeout:90][maxsize:268435456];(
     nwr["natural"~"^(water|wetland|bay|bare_rock|scree|cliff)$"](${b});
-    nwr["landuse"~"^(reservoir|basin|residential|commercial|industrial|retail|construction|quarry|landfill|cemetery|farmland|farmyard|military|railway)$"](${b});
+    nwr["landuse"~"^(reservoir|basin|residential|commercial|industrial|retail|construction|quarry|landfill|cemetery|farmland|farmyard|railway)$"](${b});
     nwr["leisure"~"^(golf_course|pitch|swimming_pool|stadium|track|playground|garden|sports_centre|marina)$"](${b});
     nwr["amenity"="parking"](${b});
     nwr["access"~"^(private|no)$"](${b});
+    nwr["military"~"^(range|danger_area|airfield|ammunition|bunker|barracks|checkpoint|explosives|naval_base)$"](${b});
     way["building"](${b});
     way["waterway"](${b});
     way["barrier"~"^(fence|wall|retaining_wall|hedge)$"](${b});
@@ -239,4 +243,43 @@ export async function fetchConstraints(bbox, opts) {
     way["highway"](${b});
   );out geom;`;
   return parseConstraints(await overpass(q, opts));
+}
+
+// ---------------------------------------------------------------- trails ----
+
+/** 'path' | 'track' | 'road' | null for a way's tags. */
+export function trailKind(t) {
+  if (!t.highway || NOT_REAL_HW.has(t.highway)) return null;
+  if (['path', 'footway', 'bridleway', 'cycleway', 'steps', 'pedestrian'].includes(t.highway)) return 'path';
+  if (t.highway === 'track') return 'track';
+  return 'road';
+}
+
+/** One look for trails everywhere (setup map and print sheets). */
+export const TRAIL_STYLE = {
+  path: { color: '#5a2d0c', weight: 1.8, dashArray: '5 3', label: 'Trail' },
+  track: { color: '#8a4b08', weight: 2.2, dashArray: null, label: 'Track' },
+  road: { color: '#4a4a4a', weight: 2.6, dashArray: null, label: 'Road' },
+};
+
+export function parseTrails(json) {
+  const out = [];
+  for (const el of json.elements ?? []) {
+    if (el.type !== 'way' || !el.geometry || !el.tags) continue;
+    const kind = trailKind(el.tags);
+    if (!kind) continue;
+    out.push({
+      kind,
+      name: el.tags.name || '',
+      restricted: el.tags.access === 'private' || el.tags.access === 'no',
+      pts: el.geometry.map((p) => ({ lat: p.lat, lon: p.lon })),
+    });
+  }
+  return out;
+}
+
+/** All trails, tracks and roads in bbox [s,w,n,e]. */
+export async function fetchTrails(bbox, opts) {
+  const b = bb(bbox);
+  return parseTrails(await overpass(`[out:json][timeout:90];way["highway"](${b});out geom;`, opts));
 }
